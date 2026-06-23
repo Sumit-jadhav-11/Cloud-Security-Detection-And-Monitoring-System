@@ -1,0 +1,174 @@
+PROJECT: Cloud Security Monitoring & DoS Detection
+
+Overview
+---------
+This project ingests log data and detects security anomalies, focusing on:
+- Failed login abuse detection per IP
+- Denial-of-Service (DoS) patterns using a per‑IP sliding time window
+- Protocol-specific floods: TCP SYN and ICMP
+It prints actionable alerts and writes an auditable CSV report. A suggested temporary blocklist is also produced to aid quick mitigation.
+
+Key Features
+------------
+- CLI usage with configurable thresholds and time windows
+- Sliding-window detection for bursty attacks (default 10s window)
+- Per‑IP alerting for:
+  - DoS-Rate (all events)
+  - DoS-SYN (TCP SYN floods)
+  - DoS-ICMP (ICMP floods)
+- Additional attack detection:
+  - BruteForce (many failed logins in short window)
+  - CredentialStuffing (many usernames targeted from one IP)
+  - PortScan (many unique destination ports probed)
+  - DataExfiltration (abnormal outbound bytes in short window)
+- Failed-login aggregation and alerting
+- Console alerts with remediation guidance
+- CSV report output with alert metadata
+- Suggested temporary blocklist based on alert counts per IP
+
+File of Interest
+----------------
+- intrusion_detection.py
+  - Entry point with CLI, detectors, and reporting
+  - Generates or loads logs, detects anomalies, prints/writes alerts
+- intrusion_detection_gui.py
+  - Presentation-friendly dashboard view
+  - Supports Test IP simulation and CSV export
+
+How It Works (High Level)
+-------------------------
+1) Load logs (CSV) or generate simulated traffic (normal + attacker burst).
+2) Normalize columns (timestamp, ip, status, protocol, flag, username, dest_port, bytes_out).
+3) Detect failed-logins per IP (threshold-based).
+4) Maintain a per‑IP sliding window over recent events and count:
+   - total events
+   - TCP SYNs
+   - ICMP packets
+   Raise alerts when counts exceed thresholds within the window.
+5) Print alerts with specific recommendations and write them to CSV.
+6) Suggest a temporary blocklist for IPs with multiple alerts.
+
+Installation Requirements
+-------------------------
+- Python 3.9+ recommended
+- pip install pandas
+
+Quick Start (Simulation Demo)
+-----------------------------
+1) Open a terminal in the project folder.
+2) Run:
+   python intrusion_detection.py --simulate
+3) Observe in the console:
+   - [ALERT] lines grouped by attacker IP (e.g., 10.0.0.66)
+   - Categories: DoS-Rate, DoS-SYN, DoS-ICMP, plus recommendations
+   - Suggested temporary blocklist at the end
+4) Show the CSV report:
+   - output/alerts.csv
+
+GUI Demo (Recommended for Presentation)
+---------------------------------------
+If you want to present visually instead of CLI, run:
+  python intrusion_detection_gui.py
+
+In GUI, use:
+1) Run Attack Simulation (Uses Test IP)
+   - Generates normal + attack traffic
+   - If "Test IP" field is filled, that IP is used as attacker for the run
+   - Populates:
+     - Detected / Suggested Blocked IPs
+     - Alert Events table
+     - Narrative output box (easy to explain to sir)
+     - Dashboard Summary cards (Total Alerts, Blocked/Suspect IPs, Top Attacker IP, Top Attack Type)
+2) Load CSV & Analyze
+   - Select your own log file and run same detection pipeline
+3) Simulate Entered Test IP
+   - Enter any IP (for example, IP asked by examiner)
+   - Injects attack behavior for that exact IP to show immediate detection response
+4) Export Alerts CSV
+   - Writes current GUI alerts to output/alerts_gui.csv (or custom path)
+
+What to show in GUI when sir asks "if app is attacked?"
+- Enter IP given by sir in "Test IP" box (example: 10.50.180.52)
+- Click "Run Attack Simulation (Uses Test IP)" or "Simulate Entered Test IP"
+- Show the same IP appears in blocked/suspect panel
+- Show multiple categories in alert table:
+  DoS-Rate, DoS-SYN, DoS-ICMP, BruteForce, CredentialStuffing, PortScan, DataExfiltration
+- Explain: "When threshold is exceeded in sliding window, IP is flagged and suggested for temporary block."
+- Point to Dashboard Summary cards to explain high-level incident status quickly.
+
+Using Your Own Logs
+-------------------
+Prepare CSV columns (case-insensitive, auto-normalized):
+- timestamp (ISO or parseable by pandas)
+- ip (source IP)
+- status (Success/Failed)
+- protocol (TCP/UDP/ICMP) [optional; defaults to TCP]
+- flag (e.g., SYN for TCP) [optional]
+- username [optional; helps brute force / stuffing detection]
+- dest_port [optional; helps port scan detection]
+- bytes_out [optional; helps exfiltration detection]
+Run:
+  python intrusion_detection.py --input C:\path\to\your_logs.csv
+
+CLI Options (Tuning)
+--------------------
+--window-seconds N        Sliding window size (default: 10)
+--rate-threshold N        Total events per IP per window to flag DoS (default: 120)
+--syn-threshold N         TCP SYNs per IP per window to flag SYN flood (default: 80)
+--icmp-threshold N        ICMP packets per IP per window (default: 60)
+--min-failed-logins N     Min failed logins per IP to alert (default: 3)
+--bruteforce-threshold N  Failed logins/IP/window for brute force (default: 25)
+--credential-user-threshold N  Distinct usernames/IP/window (default: 6)
+--portscan-threshold N    Unique destination ports/IP/window (default: 30)
+--exfil-bytes-threshold N Outbound bytes/IP/window (default: 2000000)
+--output PATH             Alerts CSV output path (default: output/alerts.csv)
+--simulate                Generate synthetic traffic (ignores --input)
+
+Recommended Live Demo Script (What to Say/Show)
+-----------------------------------------------
+1) 10–15s overview:
+   - “This monitors logs and detects failed-logins and DoS patterns using a sliding window.
+      It prints actionable alerts, writes a CSV report, and suggests a temporary blocklist.”
+2) Run GUI simulated attack (recommended):
+   - Command: python intrusion_detection_gui.py
+   - Enter an IP in Test IP and click "Run Attack Simulation (Uses Test IP)".
+   - Point out repeated alerts for that same IP and show dashboard cards.
+   - Read aloud one or two mitigation lines (rate-limit, SYN cookies, firewall rule).
+3) Show evidence:
+   - Click Export Alerts CSV, then open output/alerts_gui.csv.
+   - Scroll a few rows to show details (timestamp, ip, category, count).
+4) Explain the sliding window:
+   - “We keep a moving N-second window of recent events per IP. If counts exceed thresholds,
+      alerts fire immediately. This catches short, intense floods as well as sustained bursts.”
+5) Optional sensitivity tuning (show control):
+   - Re-run with stricter thresholds:
+     python intrusion_detection.py --simulate --window-seconds 5 --rate-threshold 80 --syn-threshold 50 --icmp-threshold 40
+   - Explain how alerts appear earlier or more frequently.
+6) Optional failed-login emphasis:
+   - Command: python intrusion_detection.py --simulate --min-failed-logins 2
+   - Point out any FailedLogin alerts that appear.
+
+Outputs to Highlight
+--------------------
+- Console:
+  - “[ALERT]” sections grouped by IP address with category and recommendation lines.
+- CSV:
+  - output/alerts.csv with columns:
+    timestamp, ip, category, count, window_seconds, threshold, details, recommendation
+- Suggested blocklist:
+  - Printed IP list at the end for immediate mitigation.
+
+Security Talking Points
+-----------------------
+- Per‑IP sliding window reduces noise and detects bursts in real time.
+- Protocol-aware detections (SYN/ICMP) provide higher signal than raw rate alone.
+- Clear, actionable remediation steps accelerate incident response.
+- CSV output enables auditability, reporting, and post-incident analysis.
+
+Troubleshooting Notes
+---------------------
+- Windows console encoding: All console symbols are ASCII; no extra setup required.
+- If pandas not installed: pip install pandas
+- If input CSV has different column names, script normalizes common variants; missing fields are defaulted.
+
+End of Guide
